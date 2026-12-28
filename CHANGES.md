@@ -56,6 +56,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/find.js`, `public/app.js`, `public/styles.css`, `tools/find.test.mjs`, `tools/e2e_verify.mjs`, `verify.sh` | Search takes a question in plain words, such as "which banks were affected", and opens the page that answers it. It looks through every saved map, shows examples to press, and says so when nothing matches. It asks no miner |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 | `api/situation.js`, `api/_lib/situation.js`, `api/_lib/capabilities.js`, `api/_lib/budget.js`, `api/_lib/footprint.js`, `public/app.js`, `public/styles.css`, `vercel.json`, `tools/situation.test.mjs`, `tools/e2e_verify.mjs` | Start from your own situation, asked for by Ahmed Ali: describe what you do and Cascade asks two miners (#6274, #6861) what it relies on and who relies on it, with one or two follow-up questions. Suggestions are marked unchecked and kept apart from incidents on record |
+| `api/situation.js`, `api/_lib/situation.js`, `api/_lib/footprint.js`, `api/_lib/budget.js`, `public/app.js`, `tools/situation.test.mjs`, `tools/footprint.test.mjs`, `tools/test_api.mjs`, `tools/e2e_verify.mjs`, `README.md` | SkyClaim DNS (#6769, kellycryptos) check in My company: optional public NS lookup matched against saved maps in Start from your own situation, and independent NS cross-check alongside Osuwon Footing (#7039) keeping both sides on disagreement |
 
 ## New files
 

@@ -148,7 +148,7 @@ for (const bad of [{ backupHours: -1 }, { backupHours: "x" }, { states: "VIC" },
 const fp = await call(footprintHandler, { url: "/api/footprint" });
 assert.ok(fp.json.catalog.states.includes("QLD"));
 assert.equal((await call(situationHandler, { url: "/api/situation" })).json.ok, true);
-for (const body of ["[1,2", {}, { text: "hi" }, { text: 7 }, { text: "x".repeat(301) }]) assert.equal((await call(situationHandler, { method: "POST", body })).status, 400);
+for (const body of ["[1,2", {}, { text: "hi" }, { text: 7 }, { text: "x".repeat(301) }, { text: "I run a bakery in Perth", domain: "not a domain" }, { text: "I run a bakery in Perth", domain: 123 }]) assert.equal((await call(situationHandler, { method: "POST", body })).status, 400);
 const fpBad = await call(footprintHandler, { method: "POST", body: "[1,2" });
 assert.equal(fpBad.status, 400);
 // Offline, the grid endpoint is not called; the route must still answer, with the grid marked unknown.

@@ -10,7 +10,7 @@
 //   what happened near you    grid events AEMO reported in a state the person gave
 import { ask } from "./telegraph.js";
 import { MINERS } from "./capabilities.js";
-import { gridExposure } from "./footprint.js";
+import { gridExposure, dnsExposure, cleanDomain } from "./footprint.js";
 import { statePlace } from "./grid.js";
 import { listed } from "./entities.js";
 import { loadCascades } from "./detonate.js";
@@ -170,23 +170,27 @@ export function nextQuestions(answers, states, asked = []) {
   return [...(states.length ? [] : [where]), ...theirs].filter((x) => !done.has(plain(x.q))).slice(0, 2);
 }
 
-export async function situation({ text, answers = [], env = process.env } = {}) {
+export async function situation({ text, answers = [], domain = "", env = process.env } = {}) {
   const about = clip(text, 300);
   const added = answers.map((a) => ({ q: clip(a?.q, 120), a: clip(a?.a, 80) })).filter((a) => a.q && a.a).slice(0, 4);
+  const clean = cleanDomain(domain);
   const states = statesIn([about, ...added.map((a) => a.a)].join(". "));
   const prompt = promptFor(about, added);
   const question = `What does this person rely on, and who relies on them: ${about}`;
   const keep = (data) => !!readAnswer(data);
-  const [one, two, power] = await Promise.all([
+  const cascades = loadCascades();
+  const [one, two, power, dnsRes] = await Promise.all([
     ask(MINERS.general, { model: "gemini-router", max_tokens: 600, messages: [{ role: "user", content: prompt }] }, { question, env, timeout: 30_000, keep }),
     ask(MINERS.secondOpinion, { question: prompt }, { question, env, timeout: 30_000, keep }),
     states.length ? gridExposure({ states, gridDate: "", env }) : { grid: null, routes: [], call: null },
+    clean ? dnsExposure({ domain: clean, cascades, env }) : { dns: null, routes: [], call: null },
   ]);
   const heard = [one, two].map((r) => ({ miner: r.provenance.miner.name, id: r.provenance.miner.id, read: r.ok ? readAnswer(r.data) : null, ok: r.ok }));
-  const { needs, serves } = combine(heard, loadCascades());
+  const { needs, serves } = combine(heard, cascades);
   return {
     ok: heard.some((h) => h.read),
     about,
+    domain: clean,
     answers: added,
     states,
     // Inside the state they gave, when there is one. Their address is never asked for.
@@ -198,7 +202,9 @@ export async function situation({ text, answers = [], env = process.env } = {}) 
     ask: nextQuestions(heard, states, added),
     grid: power.grid,
     gridRoutes: power.routes,
-    calls: [one.provenance, two.provenance, power.call].filter(Boolean),
+    dns: dnsRes.dns,
+    dnsRoutes: dnsRes.routes,
+    calls: [one.provenance, two.provenance, power.call, dnsRes.call].filter(Boolean),
     note: "The two miners answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.",
   };
 }

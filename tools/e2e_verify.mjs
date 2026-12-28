@@ -17,13 +17,28 @@ if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => 
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
-function situationReply({ text, answers }) {
+function situationReply({ text, answers, domain }) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
   const read = readAnswer({ answer: JSON.stringify({ needs: [row("payments", "card payments", ["National Australia Bank"]), row("power", "lights and a sewing machine")], serves: [row("customers", "couples with a date set")] }) });
   const heard = [{ miner: "First", read }, { miner: "Second", read: { ...read, needs: read.needs.slice(1) } }];
   const states = answers.map((a) => a.a);
   const lines = combine(heard, loadCascades());
-  return { ok: true, about: text, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], calls: [], note: "" };
+  const dns = domain
+    ? {
+        domain,
+        recordType: "NS",
+        status: "checked",
+        checkedAt: "2026-12-28",
+        resolver: "dns.google",
+        providers: ["Akamai"],
+        hosts: ["a1-20.akam.net"],
+        note: "Checked live in public DNS via SkyClaim DNS (#6769). A shared provider is exposure to check, not evidence of a common attack.",
+      }
+    : null;
+  const dnsRoutes = domain
+    ? [{ incidentId: "au-woolworths-dc", origin: "Woolworths Group", via: "org:woolworths group", viaName: "Woolworths Group", route: "shared provider", provider: "Akamai", status: "observed", checkedAt: "2026-12-28", mapDate: "2026-12-28", depth: 2, statement: `Public DNS (NS) on ${domain} via SkyClaim DNS (#6769) and Woolworths Group (origin) both use Akamai. A shared provider is exposure, not evidence of a common attack.` }]
+    : [];
+  return { ok: true, about: text, domain: domain || null, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, calls: [], note: "" };
 }
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
@@ -300,13 +315,17 @@ try {
           await route.fulfill({ json: situationReply(sent.at(-1)) });
         });
         await page.getByLabel("What you do").fill("I repair wedding dresses from home");
+        await page.getByLabel("Your website domain (optional)").fill("dresses.example.com.au");
         await page.getByRole("button", { name: "Show what I depend on" }).click();
         await page.waitForSelector(".brief.about", { timeout: 20000 });
         await page.waitForFunction(() => {
           const top = document.querySelector(".brief.about h2").getBoundingClientRect().top;
           return top >= 0 && top < innerHeight * 0.8;
         }, null, { timeout: 5000 });
+        assert.equal(sent[0].domain, "dresses.example.com.au");
         assert.match(await page.locator(".panel.right").innerText(), /I repair wedding dresses from home/);
+        assert.match(await page.locator(".panel.right").innerText(), /Public DNS check/);
+        assert.match(await page.locator(".panel.right").innerText(), /dresses\.example\.com\.au/);
         assert.match(await page.locator(".panel.right").innerText(), /with no source/);
         await page.getByRole("button", { name: "VIC", exact: true }).last().click();
         await page.getByRole("button", { name: "Update with my answers" }).click();

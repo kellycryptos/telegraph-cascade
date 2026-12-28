@@ -189,3 +189,59 @@ test("A failed or unreadable SaaS check leaves Footing's answer standing", async
   const failed = await withMiners({ enrich: () => answers("Bad gateway", 502), domain: "down2-example.com.au" }, () => footprint({ domain: "down2-example.com.au", env: {} }));
   assert.equal(failed.sharedCheck.answered, false);
 });
+
+test("footprint cross-checks Footing (#7039) NS records with SkyClaim DNS (#6769) and preserves both sides on disagreement", async () => {
+  const real = globalThis.fetch;
+  const runCase = async (domain, dnsReply) => {
+    globalThis.fetch = async (url) => {
+      const u = new URL(url);
+      if (u.host === "skyclaimpro.vercel.app") return dnsReply();
+      if (u.host === "countersign.ink" && u.pathname.includes("/enrich")) return answers({ domain, checked_at: "2026-12-28T00:00:00Z", shared_infrastructure: [] });
+      if (u.host === "osuwon-footing.ace-won.workers.dev") {
+        const asked = u.searchParams.get("domains").split(",");
+        return answers({
+          result: {
+            organisations: asked.map((d) => ({
+              domain: d,
+              read_at: "2026-12-28T00:00:00Z",
+              records: [{ record_type: "NS", hostname: d, record: "a1-20.akam.net.", provider: "Akamai", service: "Akamai Edge DNS", strength: "in use now" }],
+            })),
+          },
+        });
+      }
+      return answers({});
+    };
+    return footprint({ domain, env: {} });
+  };
+  try {
+    const agreed = await runCase("agree-dns.com.au", () =>
+      answers({ domain: "agree-dns.com.au", record_type: "NS", has_record: true, dns_status: 0, resolver: "dns.google", values: ["a1-20.akam.net."] }),
+    );
+    assert.equal(agreed.dnsCheck.status, "agreed");
+    assert.equal(agreed.dnsCheck.matched, true);
+    assert.equal(agreed.dnsCheck.disagreed, false);
+    assert.ok(agreed.calls.some((c) => c.miner.id === MINERS.dnsCheck.id && c.ok));
+
+    const disagreed = await runCase("disagree-dns.com.au", () =>
+      answers({ domain: "disagree-dns.com.au", record_type: "NS", has_record: true, dns_status: 0, resolver: "dns.google", values: ["ns1.cloudflare.com."] }),
+    );
+    assert.equal(disagreed.dnsCheck.status, "disagreed");
+    assert.equal(disagreed.dnsCheck.disagreed, true);
+    assert.deepEqual(disagreed.dnsCheck.footing, ["Akamai"]);
+    assert.deepEqual(disagreed.dnsCheck.dnsCheck, ["Cloudflare"]);
+    assert.ok(disagreed.self.providers.includes("Akamai"), "keeps Footing provider");
+    assert.ok(disagreed.self.providers.includes("Cloudflare"), "keeps SkyClaim DNS provider");
+    assert.ok(disagreed.routes.some((x) => x.route === "shared provider" && x.provider === "Akamai"), "preserves Footing routes");
+    assert.ok(
+      disagreed.routes.some((x) => x.route === "shared provider" && x.provider === "Cloudflare" && /both kept for review/.test(x.statement)),
+      "adds SkyClaim DNS shared-provider routes without dropping Footing",
+    );
+
+    const failed = await runCase("failed-dns.com.au", () => answers("Bad gateway", 502));
+    assert.equal(failed.dnsCheck.status, "not-checked");
+    assert.equal(failed.dnsCheck.disagreed, false);
+    assert.ok(failed.routes.some((x) => x.route === "shared provider" && x.provider === "Akamai"), "failed #6769 leaves Footing standing");
+  } finally {
+    globalThis.fetch = real;
+  }
+});

@@ -15,7 +15,7 @@ import { INCIDENTS } from "./records.js";
 export const MAX_RESERVATIONS = 12;
 export const MCP_RESERVATIONS = 3;
 /** The most one request to each of these may cost. */
-export const COST = { investigate: 0.05, footprint: 0.06, detonate: 0.05, situation: 0.03 };
+export const COST = { investigate: 0.05, footprint: 0.06, detonate: 0.05, situation: 0.03, situationDns: 0.04 };
 const cents = (v) => Math.round(v * 10_000) / 10_000;
 const amount = (v, fallback) => (/^\d+(\.\d+)?$/.test(String(v ?? "").trim()) ? Number(v) : fallback);
 

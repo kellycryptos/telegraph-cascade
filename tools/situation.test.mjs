@@ -108,3 +108,64 @@ test("both miners get the same question, and one failing leaves the other's answ
   assert.equal(none.r.ok, false);
   assert.equal(none.r.needs.length, 0);
 });
+
+test("situation runs optional SkyClaim DNS (#6769) check without sending the domain to the two general miners", async () => {
+  const { MINERS } = await import("../api/_lib/capabilities.js");
+  const { COST } = await import("../api/_lib/budget.js");
+  const { withAllowance } = await import("../api/_lib/telegraph.js");
+  const body = { needs: [need("software", "online store"), need("power", "workshop")], serves: [need("customers", "local buyers")] };
+
+  const checked = await withFetch(
+    (u) => {
+      if (u.includes("skyclaimpro.vercel.app")) {
+        return { domain: "myshop.example.com.au", record_type: "NS", has_record: true, dns_status: 0, ad_validated: true, resolver: "dns.google", values: ["a1-20.akam.net.", "a2-66.akam.net."] };
+      }
+      return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+    },
+    () => situation({ text: "I sell wool blankets online in Hobart", domain: "https://myshop.example.com.au/shop", env: {} }),
+  );
+  assert.equal(checked.r.ok, true);
+  assert.equal(checked.r.domain, "myshop.example.com.au");
+  assert.equal(checked.r.dns.status, "checked");
+  assert.deepEqual(checked.r.dns.providers, ["Akamai"]);
+  assert.ok(checked.r.dnsRoutes.some((x) => x.incidentId === "au-woolworths-dc" && x.provider === "Akamai"));
+  assert.ok(checked.r.dnsRoutes.every((x) => /A shared provider is exposure, not evidence of a common attack/.test(x.statement)));
+  assert.ok(checked.r.calls.some((c) => c.miner.id === MINERS.dnsCheck.id && c.ok));
+  const llmSent = checked.asked.find((x) => x.u.includes("omni-chat")).body;
+  assert.ok(!llmSent.includes("myshop.example.com.au"), "domain is kept out of the general miner prompt");
+
+  // A failed or SERVFAIL DNS check never fails the situation run and never claims an all-clear.
+  const failed = await withFetch(
+    (u) => {
+      if (u.includes("skyclaimpro.vercel.app")) return new Response("Bad gateway", { status: 502 });
+      return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+    },
+    () => situation({ text: "I sell wool blankets online in Perth", domain: "down.example.com.au", env: {} }),
+  );
+  assert.equal(failed.r.ok, true);
+  assert.equal(failed.r.dns.status, "not-checked");
+  assert.equal(failed.r.dnsRoutes.length, 0);
+  assert.match(failed.r.dns.note, /unknown, not an all-clear/);
+
+  // Through Telegraph, #6769 routes inside the shared COST.situationDns allowance.
+  const paidUrls = [];
+  const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "z".repeat(24), TELEGRAPH_URL: "https://node.situation-dns.example" };
+  const allowance = { usd: COST.situationDns, spent: 0, closed: false };
+  await withFetch(
+    (u) => {
+      if (/\/api\/miners\/(\d+)$/.test(u)) {
+        const id = Number(u.match(/\/api\/miners\/(\d+)$/)[1]);
+        return { miner: { registration_id: id, activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } };
+      }
+      if (/\/engine\/ask\//.test(u)) {
+        paidUrls.push(u);
+        if (u.endsWith("/6769")) return { result: { result: { domain: "budget.example.com.au", record_type: "NS", has_record: true, dns_status: 0, values: ["ns1.cloudflare.com."] }, cost_usd: 0.01 } };
+        return { result: { result: u.endsWith("/6274") ? chat(body) : { answer: JSON.stringify(body) }, cost_usd: 0.01 } };
+      }
+      return {};
+    },
+    () => withAllowance(allowance, () => situation({ text: "I sell wool blankets online in Darwin", domain: "budget.example.com.au", env: keyEnv })),
+  );
+  assert.ok(paidUrls.some((u) => u.endsWith(`/engine/ask/${MINERS.dnsCheck.id}`)), "routes #6769 through Telegraph");
+  assert.ok(allowance.spent <= COST.situationDns + 1e-9, `spent ${allowance.spent} stays inside COST.situationDns (${COST.situationDns})`);
+});
